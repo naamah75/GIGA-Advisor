@@ -17,7 +17,7 @@
       if(!v)result.closed=true;
       else if(q.pixels){
          gaSnapshot(v,ImageWindow.activeWindow.isNull?v:ImageWindow.activeWindow.currentView,job);
-      }else result.state=gaState(v,true);
+      }else result.state=gaState(v,!q.selectedOnly);
    }catch(e){result.error="Lettura PJSR non riuscita";}
    File.writeTextFile(job+"/done.tmp",JSON.stringify(result));
    File.move(job+"/done.tmp",job+"/done.json");

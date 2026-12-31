@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <xri version="1.0">
   <platform os="windows" arch="x64" version="1.9.6:1.9.6">
-    <package fileName="GIGAAdvisor-0.3.0.zip" sha1="008e7cca75af49c8ad3dae3f7d5226e8b24bc2ee" type="script" releaseDate="20261231">
-      <title>GIGA Advisor 0.3.0</title>
-      <description>Drag and resize labeled regions, inspect metrics on demand and ask Codex your own question after review. Unsigned read-only preview. Requires Python 3.14 x64 with Tk. Existing 0.1.0 runtime supported.</description>
+    <package fileName="GIGAAdvisor-0.4.0.zip" sha1="1569ca957f156c38c2c6ddc0d01d6a4593b8e9ab" type="script" releaseDate="20261231">
+      <title>GIGA Advisor 0.4.0</title>
+      <description>Live guidance for the selected view, ranked PixInsight process recommendations and before/after checks. Unsigned read-only preview. Requires Python 3.14 x64 with Tk. Existing 0.1.0 runtime supported.</description>
     </package>
   </platform>
 </xri>

@@ -52,44 +52,86 @@ def defaults(data):
     cells.sort()
     return [[x,y,n,n] for _,x,y in [cells[1],cells[15],min(cells,key=lambda t:t[1]+abs(t[2]-h/2)),cells[-1]]]
 
+def field_stats(data,sample):
+    # Compare low percentiles in matching strips across the field.
+    # A coherent change is a warning, not a classification of astrophysical signal.
+    plane=sample.mean(axis=2)
+    result={'pixel':int(data.shape[0]*data.shape[1]),
+            'neri':int(np.count_nonzero((data<=0).any(2))),
+            'saturi':int(np.count_nonzero((data>=1).any(2))),
+            'p50':float(np.median(plane)),'p99':float(np.percentile(plane,99))}
+    if min(plane.shape)>=80:
+        grid=np.array([[np.percentile(tile,20) for tile in np.array_split(row,5,axis=1)]
+                       for row in np.array_split(plane,5)])
+        for label,lines in [('orizzontale',grid),('verticale',grid.T)]:
+            delta=lines[:,-1]-lines[:,0]
+            slope=float(np.median(delta))
+            agree=(np.sign(np.diff(lines,axis=1))==np.sign(slope)).sum(axis=1)
+            if (agree>=3).sum()>=4 and abs(slope)>abs(result.get('dislivello',0)):
+                result.update(asse=label,dislivello=slope)
+    return result
+
 def measure(data,rects):
     h,w,n=data.shape
     names='RGB' if n==3 else 'K'
     sample=data[::max(1,h//512),::max(1,w//512)]
     baseline=np.percentile(sample,35,axis=(0,1))
-    result={'statistiche_min_mediana_max':{c:[float(x.min()),float(np.median(x)),float(x.max())] for c,x in zip(names,data.transpose(2,0,1))},'regioni':{}}
+    result={'campo':field_stats(data,sample),'statistiche_min_mediana_max':{c:[float(x.min()),float(np.median(x)),float(x.max())] for c,x in zip(names,data.transpose(2,0,1))},'regioni':{}}
     for role,rect in zip(ROLES,rects,strict=True):
-        a=data[validate(rect,w,h)]
-        med=np.median(a,axis=(0,1))
-        sigma=np.maximum(1e-8,np.array([fine(x)/255 for x in a.transpose(2,0,1)]))
-        peak=((a>=1)|(a>med+5*sigma)).any(2)
-        stars=np.asarray(Image.fromarray(peak.astype('uint8')).filter(ImageFilter.MaxFilter(5)))>0
-        mask=~stars if role=='Fondo' else (a<1).all(2)
-        if role=='Fondo':
-            # Exclude bright patches independently in each band, including red-only signal.
-            for y in range(0,len(a),16):
-                for x in range(0,a.shape[1],16):
-                    sl=np.s_[y:y+16,x:x+16]
-                    if (np.median(a[sl],axis=(0,1))>np.minimum(med+.5*sigma,baseline+1.5*sigma)).any():
-                        mask[sl]=False
-        count=int(mask.sum())
-        pairs=int((mask[:,1:]&mask[:,:-1]).sum())
-        block=16
-        bh,bw=np.array(mask.shape)//block
-        def tiles(z):
-            return z[:bh*block,:bw*block].reshape(bh,block,bw,block).sum((1,3))
-        weights=tiles(mask)
-        ok=weights>=128
-        region={'xywh':rect,'copertura':round(count/mask.size,4),'coppie':pairs,
-                'saturi':int((a>=1).any(2).sum()),'insufficiente':pairs<512 or count<.25*mask.size or int(ok.sum())<4}
-        for c,z in zip(names,a.transpose(2,0,1)):
-            values=z[mask]
-            means=tiles(z*mask)[ok]/weights[ok]
-            region[c]={'mediana':float(np.median(values)) if count else None,
-                       'contrasto90_10':float(np.ptp(np.percentile(values,[10,90]))) if count else None,
-                       'fine':fine(z,mask),'scala16':255*1.4826*mad(means) if means.size else None}
-        result['regioni'][role]=region
+        result['regioni'][role]=region_stats(data,rect,role,baseline,names)
+    # Independently corroborate the dominant band on disjoint dark patches.
+    if n==3 and min(w,h)>=192:
+        x,y,rw,rh=rects[0]
+        size=min(128,w//2,h//2)
+        candidates=[]
+        for yy in np.linspace(0,h-size,5,dtype=int):
+            for xx in np.linspace(0,w-size,5,dtype=int):
+                if xx<x+rw and x<xx+size and yy<y+rh and y<yy+size:continue
+                level=np.median(data[yy:yy+size:4,xx:xx+size:4].max(2))
+                candidates.append((level,int(xx),int(yy)))
+        controls=[]
+        for _,xx,yy in sorted(candidates)[:10]:
+            if any(abs(xx-c['xywh'][0])<size and abs(yy-c['xywh'][1])<size for c in controls):continue
+            zone=region_stats(data,[xx,yy,size,size],'Fondo',baseline,names)
+            if not zone['insufficiente']:
+                controls.append(dict(xywh=zone['xywh'],copertura=zone['copertura'],fine={k:zone[k]['fine'] for k in names}))
+            if len(controls)>=3:break
+        result['controlli']=controls
     return result
+
+def region_stats(data,rect,role,baseline,names):
+    h,w,_=data.shape
+    a=data[validate(rect,w,h)]
+    med=np.median(a,axis=(0,1))
+    sigma=np.maximum(1e-8,np.array([fine(x)/255 for x in a.transpose(2,0,1)]))
+    peak=((a>=1)|(a>med+5*sigma)).any(2)
+    stars=np.asarray(Image.fromarray(peak.astype('uint8')).filter(ImageFilter.MaxFilter(5)))>0
+    mask=~stars if role=='Fondo' else (a<1).all(2)
+    if role=='Fondo':
+        # Exclude bright patches independently in each band, including red-only signal.
+        for y in range(0,len(a),16):
+            for x in range(0,a.shape[1],16):
+                sl=np.s_[y:y+16,x:x+16]
+                if (np.median(a[sl],axis=(0,1))>np.minimum(med+.5*sigma,baseline+1.5*sigma)).any():
+                    mask[sl]=False
+    count=int(mask.sum())
+    pairs=int((mask[:,1:]&mask[:,:-1]).sum())
+    block=16
+    bh,bw=np.array(mask.shape)//block
+    def tiles(z):
+        return z[:bh*block,:bw*block].reshape(bh,block,bw,block).sum((1,3))
+    weights=tiles(mask)
+    ok=weights>=128
+    region={'xywh':rect,'copertura':round(count/mask.size,4),'coppie':pairs,
+            'saturi':int((a>=1).any(2).sum()),'insufficiente':pairs<512 or count<.25*mask.size or int(ok.sum())<4}
+    for c,z in zip(names,a.transpose(2,0,1)):
+        values=z[mask]
+        means=tiles(z*mask)[ok]/weights[ok]
+        region[c]={'mediana':float(np.median(values)) if count else None,
+                   'contrasto90_10':float(np.ptp(np.percentile(values,[10,90]))) if count else None,
+                   'fine':fine(z,mask),'verticale':fine(z.T,mask.T),
+                   'scala16':255*1.4826*mad(means) if means.size else None}
+    return region
 
 def render(data,rects):
     # Linked display curve, never applied to the source samples.

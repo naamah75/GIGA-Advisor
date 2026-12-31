@@ -121,7 +121,7 @@ def executable(pid):
         return Path(buf.value)
     finally:dll.CloseHandle(wintypes.HANDLE(handle))
 
-def request(folder,m,pixels,cancel,loader):
+def request(folder,m,pixels,cancel,loader,selected_only=False):
     import msvcrt
     pid,slot=str(m['pid']),int(m['instance'])
     exe=executable(pid)
@@ -131,7 +131,7 @@ def request(folder,m,pixels,cancel,loader):
     limit=65 if pixels else 20
     nonce=str(secrets.randbelow(9*10**17)+10**17)
     job=folder/nonce
-    q=dict(pid=pid,slot=slot,id=nonce,target=m['sessionState']['target'],pixels=pixels,until=int((time.time()+limit)*1000))
+    q=dict(pid=pid,slot=slot,id=nonce,target=m['sessionState']['target'],pixels=pixels,selectedOnly=selected_only,until=int((time.time()+limit)*1000))
     with (folder/'request.lock').open('a+b') as lock:
         try:msvcrt.locking(lock.fileno(),msvcrt.LK_NBLCK,1)
         except OSError:raise RuntimeError('Altra lettura in corso nella stessa istanza')

@@ -59,6 +59,41 @@ function gaState(v,all){
 }
 
 
+function gaTools(){
+   return {
+      NoiseXTerminator:typeof NoiseXTerminator==="function",
+      BlurXTerminator:typeof BlurXTerminator==="function",
+      StarXTerminator:typeof StarXTerminator==="function",
+      PixelMath:typeof PixelMath==="function",
+      Convolution:typeof Convolution==="function",
+      HistogramTransformation:typeof HistogramTransformation==="function",
+      CurvesTransformation:typeof CurvesTransformation==="function",
+      ScreenTransferFunction:typeof ScreenTransferFunction==="function",
+      LocalHistogramEqualization:typeof LocalHistogramEqualization==="function",
+      GradientCorrection:typeof GradientCorrection==="function",
+      DynamicBackgroundExtraction:typeof DynamicBackgroundExtraction==="function",
+      ChannelExtraction:typeof ChannelExtraction==="function",
+      ChannelCombination:typeof ChannelCombination==="function",
+      RangeSelection:typeof RangeSelection==="function",
+      StarMask:typeof StarMask==="function",
+      MultiscaleLinearTransform:typeof MultiscaleLinearTransform==="function",
+      ColorSaturation:typeof ColorSaturation==="function",
+      HDRMultiscaleTransform:typeof HDRMultiscaleTransform==="function",
+      SCNR:typeof SCNR==="function",
+      SpectrophotometricColorCalibration:typeof SpectrophotometricColorCalibration==="function",
+      GeneralizedHyperbolicStretch:typeof GeneralizedHyperbolicStretch==="function",
+      MaskedStretch:typeof MaskedStretch==="function",
+      ArcsinhStretch:typeof ArcsinhStretch==="function",
+      Rescale:typeof Rescale==="function",
+      LinearFit:typeof LinearFit==="function",
+      ExponentialTransformation:typeof ExponentialTransformation==="function",
+      UnsharpMask:typeof UnsharpMask==="function",
+      Deconvolution:typeof Deconvolution==="function",
+      DynamicCrop:typeof DynamicCrop==="function",
+      AutomaticBackgroundExtractor:typeof AutomaticBackgroundExtractor==="function"
+   };
+}
+
 function gaSnapshot(v,current,job){
    const w=v.window,a=v.image,parent=w.mainView,stamp=Date.now(),raw=job+"/pixels.raw";
    const pid=CoreApplication.pid,instance=CoreApplication.instance;
@@ -69,9 +104,7 @@ function gaSnapshot(v,current,job){
       bits:a.bitsPerSample,real:a.isReal,channels,total:a.numberOfChannels,
       stf:v.stf,stfEnabled:gaOptional(()=>v.stfEnabled ?? null),
       mask:w.mask.isNull?null:[w.mask.mainView.id,w.maskEnabled,w.maskInverted],
-      tools:{Convolution:typeof Convolution==="function",PixelMath:typeof PixelMath==="function",
-      NoiseXTerminator:typeof NoiseXTerminator==="function",BlurXTerminator:typeof BlurXTerminator==="function",
-      StarXTerminator:typeof StarXTerminator==="function"},
+      tools:gaTools(),
       properties:parent.properties.filter(k=>!/URL|Path|Location|Coordinates/i.test(k)),
       recipe:gaOptional(()=>parent.properties.includes("SHORGBAIP:Recipe")?String(parent.propertyValue("SHORGBAIP:Recipe")).slice(0,64000):null),
       keywords:{},history:[]};

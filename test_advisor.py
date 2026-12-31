@@ -193,3 +193,85 @@ class InterfaceTests(unittest.TestCase):
         self.assertEqual(decode(event(answer))[0],answer)
         for obj in [dict(answer,risposta=''),dict(answer,script='()'),dict(answer,verifica=10)]:
             with self.assertRaises(ValueError):decode(event(obj))
+
+class CoachTests(unittest.TestCase):
+    def setUp(self):
+        from coach import INVENTORY
+        self.img=np.random.default_rng(365).normal(.2,.005,(256,256,3))
+        self.box=[[0,0,96,96],[128,128,96,96],[128,0,96,96],[0,128,96,96]]
+        self.row=dict(uid='v',steps=[],index=0)
+        self.m=dict(sessionState=dict(target='v',rows=[self.row]),tools=dict.fromkeys(INVENTORY,True))
+    def plan(self,key='auto',delta=None):
+        from coach import plan
+        return plan(self.m,measure(self.img,self.box),key,delta)
+    def test_select_denoise(self):
+        self.assertEqual(self.plan()['tool'],'NoiseXTerminator')
+        self.assertIn('0,45',self.plan()['trial'])
+    def test_no_repeat(self):
+        self.row.update(index=1,steps=[dict(id='NoiseXTerminator',params={})])
+        self.assertNotIn(self.plan()['tool'],['NoiseXTerminator','Convolution'])
+        self.row.update(index=0)
+        self.assertEqual(self.plan()['tool'],'NoiseXTerminator')
+    def test_missing_tool(self):
+        self.m['tools']['NoiseXTerminator']=False
+        self.assertEqual(self.plan()['tool'],'Convolution')
+        self.m['tools']={}
+        self.assertEqual(self.plan()['tool'],'')
+    def test_oriented(self):
+        self.img[:]=(.3+.03*np.sin(np.arange(256)))[None,:,None]
+        self.assertIn('orientata',self.plan()['title'])
+    def test_disjoint_controls(self):
+        self.img[:,:,0]=.2+(self.img[:,:,0]-.2)*4
+        r=measure(self.img,self.box)
+        self.assertTrue(r['controlli'])
+        for c in r['controlli']:
+            x,y,w,h=c['xywh']
+            self.assertTrue(x>=96 or y>=96)
+        self.assertEqual(self.plan()['tool'],'ChannelExtraction')
+    def test_only_local_dominance(self):
+        self.img[:96,:96,0]=.2+(self.img[:96,:96,0]-.2)*4
+        self.assertIn('circoscritto',self.plan()['title'])
+    def test_gradient(self):
+        self.img+=np.linspace(0,.15,256)[None,:,None]
+        self.m['fase']='Lineare'
+        self.assertEqual(self.plan('gradiente')['tool'],'GradientCorrection')
+        self.m['fase']='Stretch applicato'
+        self.assertNotEqual(self.plan('gradiente')['tool'],'GradientCorrection')
+    def test_preferences(self):
+        self.m['fase']='Stretch applicato'
+        for goal,tool in [('colore','CurvesTransformation'),('strutture','LocalHistogramEqualization'),('stelle','StarXTerminator')]:
+            self.assertEqual(self.plan(goal)['tool'],tool)
+        self.m['fase']='Lineare'
+        self.assertEqual(self.plan('nitidezza')['tool'],'BlurXTerminator')
+    def test_clipping(self):
+        self.assertEqual(self.plan('grana',{'saturi':50,'neri':0})['tool'],'HistogramTransformation')
+    def test_loss(self):
+        result=self.plan(delta={'Fondo':{'G':-43},'Debole':{'G':-22}})
+        self.assertIn('filamenti',result['title'])
+    def test_phase(self):
+        from coach import phase
+        self.row.update(index=1,steps=[dict(id='ScreenTransferFunction',params={})])
+        self.assertEqual(phase(self.m),'Fase incerta')
+        self.row['steps'][0]=dict(id='HistogramTransformation',params={'H':[[0,.3,1,0,1]]})
+        self.assertEqual(phase(self.m),'Stretch probabile')
+    def test_delta_scope(self):
+        from coach import can_compare,compare
+        from copy import deepcopy
+        new=deepcopy(self.m)
+        new['sessionState']['rows'][0].update(index=1,steps=[dict(id='HistogramTransformation',params={})])
+        self.assertTrue(can_compare(self.m,new))
+        new['sessionState']['rows'][0]['steps'][0]['id']='DynamicCrop'
+        self.assertFalse(can_compare(self.m,new))
+        a=measure(self.img,self.box)
+        b=measure(self.img*.5,self.box)
+        self.assertAlmostEqual(compare(a,b)['Fondo']['R'],-50,delta=.1)
+        b['regioni']['Debole']['xywh']=[2,2,64,64]
+        self.assertFalse(compare(a,b))
+    def test_codex_context(self):
+        self.m.update(width=256,height=256,channels=3,fase='Lineare')
+        self.m['tools']['PRIVATE']=True
+        obj=payload(self.m,{},'Che faccio ora?',{'saturi':2})
+        self.assertNotIn('PRIVATE',str(obj))
+        self.assertIn('GradientCorrection',obj['strumenti'])
+        self.assertEqual(obj['fase'],'Lineare')
+        self.assertEqual(obj['confronto']['saturi'],2)

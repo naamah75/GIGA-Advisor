@@ -19,6 +19,7 @@ class SessionPanel:
         self.out=queue.Queue()
         self.cancel=threading.Event()
         self.auto=tk.BooleanVar()
+        self.follow=tk.BooleanVar()
         self.unavailable=False
         self.persist=tk.BooleanVar()
         self.project=tk.StringVar()
@@ -127,14 +128,14 @@ class SessionPanel:
         self.text.insert('end',s);self.text.configure(state='disabled')
 
     def toggle(self):
-        if self.auto.get():
+        if self.auto.get() or self.follow.get():
             self.until=time.monotonic()+4*3600
             self.next=0
-            self.read(False)
+            self.read(False,selected_only=not self.auto.get())
         else:self.stop()
 
     def stop(self):
-        self.auto.set(False)
+        self.auto.set(False);self.follow.set(False)
         self.cancel.set()
         self.status.set('Registrazione ferma. Ultima lettura conservata nella finestra.')
 
@@ -142,7 +143,7 @@ class SessionPanel:
         i=self.views.current()
         if i>=0:self.read(True,self.live['rows'][i]['uid'])
 
-    def read(self,pixels,uid=None):
+    def read(self,pixels,uid=None,selected_only=False):
         if self.waiting or self.app.busy:
             self.app.status.set('Lettura o analisi in corso. Riprova a breve.')
             return
@@ -155,7 +156,7 @@ class SessionPanel:
         if pixels:self.app.status.set('Aggiornamento dalla vista fissata…')
         def worker():
             try:
-                data=request(self.app.session,m,pixels,self.cancel,self.loader)
+                data=request(self.app.session,m,pixels,self.cancel,self.loader,selected_only=selected_only)
                 self.out.put((pixels,data,None))
             except Exception as exc:self.out.put((pixels,None,exc))
         threading.Thread(target=worker,daemon=True).start()
@@ -163,9 +164,13 @@ class SessionPanel:
     def poll(self):
         self.app.root.after(200,self.poll)
         now=time.monotonic()
-        if self.auto.get() and now>=self.until:self.stop()
+        enabled=self.auto.get() or self.follow.get()
+        if enabled and now>=self.until:
+            self.stop();return
         if not self.waiting:
-            if self.auto.get() and now>=self.next and not self.app.busy and self.app.overlay.drag is None:self.read(False)
+            if (enabled and now>=self.next and not self.app.busy and self.app.overlay.drag is None
+                    and self.app.root.grab_current() is None):
+                self.read(False,selected_only=not self.auto.get())
             return
         try:pixels,data,error=self.out.get_nowait()
         except queue.Empty:return
@@ -175,10 +180,10 @@ class SessionPanel:
         if error:
             self.unavailable=True
             self.app.notice.set('Collegamento interrotto. Diagnosi storica. Riprova Aggiorna da PI.')
-            self.auto.set(False);self.status.set(str(error));self.app.log(str(error))
+            self.stop();self.status.set(str(error));self.app.log(str(error))
             return
         self.unavailable=False
-        self.status.set(time.strftime('%H:%M:%S')+(' · registrazione attiva' if self.auto.get() else ' · lettura completata'))
+        self.status.set(time.strftime('%H:%M:%S')+(' · registrazione attiva' if enabled else ' · lettura completata'))
         if pixels:
             self.snapshot=data[0]['sessionState']
             # A pixel refresh covers only the target. Other views have not necessarily closed.
@@ -186,4 +191,7 @@ class SessionPanel:
             others=[r for r in self.live['rows'] if r['uid'] not in ids]
             self.accept(dict(self.snapshot,rows=self.snapshot['rows']+others))
             self.app.reload(data)
-        else:self.accept(data)
+        else:
+            self.accept(data)
+            if self.follow.get() and target(self.snapshot)!=target(data):
+                self.read(True)
