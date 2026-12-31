@@ -6,7 +6,7 @@ import time
 import tkinter as tk
 from tkinter import ttk,scrolledtext,messagebox
 
-from recorder import request,target,advice,changes,describe
+from recorder import request,target,changes,describe
 
 class SessionPanel:
     def __init__(self,app,loader):
@@ -39,6 +39,8 @@ class SessionPanel:
         self.name=ttk.Entry(line,textvariable=self.project,width=17);self.name.pack(side='left',expand=True,fill='x')
         ttk.Button(line,text='Archivio',command=self.archive).pack(side='left')
         ttk.Button(line,text='Elimina',command=self.erase).pack(side='left')
+        self.details=tk.BooleanVar(value=False)
+        ttk.Checkbutton(self.tab,text='Mostra parametri ed espressioni',variable=self.details,command=self.display).pack(anchor='w',pady=3)
         self.text=scrolledtext.ScrolledText(self.tab,wrap='word',font=('Consolas',10),width=62,height=18,padx=10,pady=8)
         self.text.pack(fill='both',expand=True,pady=5)
         self.accept(self.snapshot)
@@ -112,11 +114,15 @@ class SessionPanel:
             self.app.notice.set('Cronologia cambiata. Misure precedenti. Premi Aggiorna da PI per rileggere i pixel.')
         elif before and target(before)!=target(state):
             self.app.notice.set('Cronologia coerente con la lettura. Usa Aggiorna da PI per verificare anche i pixel.')
+        self.display()
+
+    def display(self):
+        state=self.live
         log=[]
         for e in reversed(self.timeline[-10:]):
             line=time.strftime('%H:%M:%S',time.localtime(e['when']/1000))+'  '+e['event']
             if line not in log:log.append(line)
-        s=advice(state)+'\n\n'+'\n'.join(log)+'\n\n'+describe(state)
+        s='\n'.join(log)+'\n\n'+describe(state,self.details.get())
         self.text.configure(state='normal');self.text.delete('1.0','end')
         self.text.insert('end',s);self.text.configure(state='disabled')
 
@@ -159,7 +165,7 @@ class SessionPanel:
         now=time.monotonic()
         if self.auto.get() and now>=self.until:self.stop()
         if not self.waiting:
-            if self.auto.get() and now>=self.next and not self.app.busy:self.read(False)
+            if self.auto.get() and now>=self.next and not self.app.busy and self.app.overlay.drag is None:self.read(False)
             return
         try:pixels,data,error=self.out.get_nowait()
         except queue.Empty:return

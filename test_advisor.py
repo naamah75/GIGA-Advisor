@@ -1,7 +1,7 @@
 import json, threading, time, unittest
 from unittest.mock import patch
 from metrics import np, recipe, measure, validate, defaults, render, diagnose, identity, fine
-from provider import ask, decode, expired, payload, topic, OPTIONS
+from provider import ask, decode, expired, payload, topic, FIELDS
 
 class AdvisorTests(unittest.TestCase):
     def setUp(self):
@@ -58,12 +58,12 @@ class AdvisorTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):ask({},[],threading.Event())
     def test_privacy(self):
         self.m.update(view='PRIVATE',history=['PRIVATE'],recipe='PRIVATE')
-        self.assertNotIn('PRIVATE',json.dumps(payload(self.m,measure(self.a,self.r),topic('grana PRIVATE'))))
+        self.assertNotIn('PRIVATE',json.dumps(payload(self.m,measure(self.a,self.r),'Domanda libera')))
     def test_schema(self):
         def event(obj):
             return json.dumps(dict(type='item.completed',item=dict(type='agent_message',text=json.dumps(obj))))
         with self.assertRaises(ValueError):decode(event({'code':'run()'}))
-        r=decode(event({k:v[0] for k,v in OPTIONS.items()})+'\n'+json.dumps(dict(type='turn.completed',usage={'input_tokens':0})))
+        r=decode(event({k:'risposta' for k in FIELDS})+'\n'+json.dumps(dict(type='turn.completed',usage={'input_tokens':0})))
         self.assertEqual(r[1]['input_tokens'],0)
         self.assertIsNone(r[1]['output_tokens'])
     def test_large_scale(self):
@@ -92,9 +92,9 @@ class RecorderTests(unittest.TestCase):
     def test_context(self):
         from recorder import advice
         text=advice(self.state)
-        self.assertIn('denoise=0.9',text)
-        self.assertIn('mezzitoni 0.32',text)
-        self.assertIn('Dopo quel passaggio',text)
+        self.assertNotIn('denoise=',text)
+        self.assertNotIn('ultimo',text.lower())
+        self.assertIn('regolazioni successive',text)
     def test_undo_redo(self):
         from recorder import changes,advice
         undone=dict(self.state,rows=[dict(self.row,index=1)])
@@ -142,4 +142,54 @@ class RecorderTests(unittest.TestCase):
         r=measure(a,[[0,0,128,128]]*4)
         text=summary({'sessionState':self.state,'tools':{'Convolution':True}},r,'grana')
         self.assertNotIn('Prova manuale',text)
-        self.assertIn('NoiseXTerminator',text)
+        self.assertNotIn('NoiseXTerminator',text)
+
+class InterfaceTests(unittest.TestCase):
+    def test_drag_limits(self):
+        from regions import moved
+        self.assertEqual(moved([2,4,50,45],5000,-10,200,100),[150,0,50,45])
+        self.assertEqual(moved([2,4,50,45],-99,900,200,100,True),[2,4,2,96])
+
+    def test_label_overlap(self):
+        from regions import label_box
+        labels=[]
+        for i in range(4):
+            box=label_box(399,299,400,300,labels)
+            self.assertLessEqual(box[2],400)
+            self.assertTrue(all(b[1]>=box[3] or b[3]<=box[1] for b in labels))
+            labels.append(box)
+
+    def test_question_verbatim(self):
+        q='Comment corriger un reflet violet près du centre ?'
+        m=dict(width=400,height=300,channels=3,tools={},view='private')
+        self.assertEqual(payload(m,{},q)['domanda'],q)
+        self.assertEqual(topic(q),'libera')
+        self.assertEqual(payload(m,{},'La grana cambia dopo la fusione HDR?')['domanda'],'La grana cambia dopo la fusione HDR?')
+
+    def test_question_secrets(self):
+        from provider import checked_question
+        for question in ('','analizza C:/dati/', 'password=abc','a'*3001,'45.12345, 10.55789'):
+            with self.assertRaises(ValueError):checked_question(question)
+
+    def test_technical_details(self):
+        from recorder import describe
+        row=dict(uid='123',name='Test',index=1,steps=[dict(id='NoiseXTerminator',params={'denoise':.9})])
+        state=dict(target='123',rows=[row],when=1780000000000)
+        self.assertNotIn('denoise =',describe(state,False))
+        self.assertEqual(describe(state,True).count('denoise ='),1)
+
+    def test_measurement_table(self):
+        from advisor import measurements,summary
+        m=dict(tools={},sessionState=dict(target='1',rows=[dict(uid='1',index=0,steps=[])]))
+        r=measure(np.full((128,128,3),.25),[[0,0,96,96]]*4)
+        self.assertIn('Mediana',measurements(r))
+        self.assertNotIn('Mediana',summary(m,r,'grana'))
+        self.assertIn('Chiedi a Codex',summary(m,r,'libera'))
+
+    def test_answer_schema(self):
+        def event(obj):
+            return json.dumps(dict(type='item.completed',item=dict(type='agent_message',text=json.dumps(obj))))
+        answer=dict(risposta='Controlla il riflesso.',evidenza='Fondo uniforme.',limiti='Manca una preview.',verifica='Confronta due zone.')
+        self.assertEqual(decode(event(answer))[0],answer)
+        for obj in [dict(answer,risposta=''),dict(answer,script='()'),dict(answer,verifica=10)]:
+            with self.assertRaises(ValueError):decode(event(obj))

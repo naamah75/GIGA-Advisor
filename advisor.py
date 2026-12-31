@@ -3,7 +3,7 @@ import json, sys, time, threading, queue, hashlib
 import tkinter as tk
 from tkinter import ttk, messagebox, scrolledtext
 from metrics import np, ROLES, measure, render, defaults, identity, recipe, diagnose
-from PIL import ImageTk
+from regions import Overlay
 from provider import QUESTIONS, topic, payload, ask, expired
 from recorder import advice, target, active, NOISE
 from session_ui import SessionPanel
@@ -24,25 +24,55 @@ def load(job):
         meta.unlink(missing_ok=True)
 
 def fmt(x):
-    return '—' if x is None else f'{x:.4f}'
+    return '—' if x is None else f'{x:.4g}'.replace('.',',')
 
-def summary(m,r,key):
-    lines=['  Zona       Canale    Fine    16 px    Mediana   P90−10    Copertura   Saturi']
+def measurements(r):
+    lines=['  Zona       Canale    Fine    16 px    Mediana   Contrasto   Utili   Saturi']
     for name,row in r['regioni'].items():
         for c in 'RGBK':
             if c in row:
                 b=row[c]
                 lines.append(f"{name:>8}         {c}  {fmt(b['fine']):>7}  {fmt(b['scala16']):>7}    {fmt(b['mediana']):>7}   {fmt(b['contrasto90_10']):>7}     {row['copertura']:>6.1%}   {row['saturi']:>6}")
         if row['insufficiente']: lines.append('  ⚠ Pochi campioni affidabili in '+name)
-    extra={'grana':'','stelle':'Conta i pixel saturi per zona e controlla i bordi stellari sui ritagli. La maschera del fondo esclude anche i picchi.',
-           'stretch':'STF agisce sul display. Non dedurre lo stretch dei pixel dalla sola STF. Controlla History Explorer.',
-           'colore':'Confronta le mediane R/G/B delle stesse zone prima e dopo. Su mono il colore non è misurabile.',
-           'strutture':'Confronta P90−10 in Debole e Fondo. Un eccesso può indicare emissione. Controlla la continuità a 1:1.'}
+    return '\n'.join(lines)+"""
+
+Cosa indicano questi numeri
+
+Fine   Grana stimata tra pixel vicini. Confronta R, G e B nella stessa zona.
+16 px   Variazioni su aree più grandi. Possono essere nebulosità o gradienti.
+Mediana   Luminosità centrale dei campioni validi.
+Contrasto   Distanza tra il 90° e il 10° percentile. Descrive quanto variano i toni.
+Utili   Quota di pixel rimasti dopo le esclusioni.
+Saturi   Pixel che raggiungono 1 in almeno un canale, prima delle esclusioni.
+
+Fine e 16 px sono espressi in livelli ×255. Mediana e contrasto usano i valori dei pixel originali. R, G e B indicano rosso, verde e blu. K indica una vista monocromatica.
+"""
+
+def summary(m,r,key):
+    bg=r['regioni']['Fondo']
+    nucleus=r['regioni']['Nucleo']
+    bands=[k for k in 'RGBK' if k in bg]
     prior=any(s['id'] in NOISE|{'Convolution'} for s in active(target(m['sessionState'])))
-    measured=diagnose(r,m['tools'])
-    if prior and '\nProva manuale' in measured:
-        measured=measured.split('\nProva manuale')[0]+'\nPrima di un altro filtro confronta la versione precedente in History Explorer su copia. Controlla contrasto, colore e struttura debole a 1:1.'
-    return QUESTIONS[key]+'\n\n'+advice(m['sessionState'])+'\n'+extra[key]+'\n'+measured+'\n\n'+'\n'.join(lines)+'\n\nFine e 16 px in livelli ×255. Mediana e contrasto in unità campione.\nOrigine locale in alto a sinistra. Maschera stelle + segnale esteso solo nel fondo. Saturi esclusi ovunque.'
+    if key=='libera':
+        return ('La tua domanda richiede una risposta personalizzata. Premi “Chiedi a Codex” e controlla i dati prima dell’invio.\n\n'
+                'Le misure locali sono disponibili in “Misure”. Nessun dato è stato inviato.')
+    if key=='grana' or bg['insufficiente']:
+        measured=diagnose(r,m['tools'])
+        if prior:measured=measured.split('\nProva manuale')[0]
+    elif key=='stelle':
+        measured=('Pixel saturi nelle aree selezionate\n'+ '   ·   '.join(f"{n} {v['saturi']}" for n,v in r['regioni'].items())+
+                  '\n\nControlla a 1:1 le stelle più luminose e i loro aloni. Lo zero esclude saturazione in queste zone, ma non garantisce stelle prive di aloni.')
+    elif key=='stretch':
+        measured='La STF modifica la visualizzazione. Disattivala temporaneamente e confronta l’istogramma dei dati originali. La sola anteprima non stabilisce se hai già applicato uno stretch.'
+    elif key=='colore':
+        measured=('La vista è monocromatica. Per confrontare i colori seleziona la composizione RGB.' if len(bands)==1 else
+                  'Luminosità mediana nel nucleo\n'+'   ·   '.join(f"{c} {fmt(nucleus[c]['mediana'])}" for c in bands)+
+                  '\n\nConfronta le stesse zone prima e dopo la correzione. Mantieni la stessa STF e controlla i filamenti deboli nei singoli canali.')
+    else:
+        weak=r['regioni']['Debole']
+        measured=('Contrasto nella zona Debole e nel Fondo\n'+'   ·   '.join(f"{c} {fmt(weak[c]['contrasto90_10'])} / {fmt(bg[c]['contrasto90_10'])}" for c in bands)+
+                  '\n\nUn contrasto maggiore può dipendere da emissione o stelle. Controlla se i filamenti continuano oltre il riquadro a 1:1 prima di filtrare.')
+    return '\n\n'.join(filter(None,[measured,advice(m['sessionState'])]))
 
 class App:
     def __init__(self,root,job):
@@ -75,11 +105,21 @@ class App:
         self.notice=tk.StringVar(value=('Vista o dati cambiati rispetto alla lettura precedente. ' if prev and prev!=self.ident else '')+'Sola lettura. Aggiorna da PI rilegge pixel e cronologia della vista fissata.')
         ttk.Label(root,textvariable=self.notice,foreground='#98451d',padding=5).pack(fill='x')
         bar=ttk.Frame(root,padding=6);bar.pack(fill='x')
-        self.question=ttk.Combobox(bar,values=list(QUESTIONS.values()))
-        self.question.current(0)
+        self.question=tk.Text(bar,height=2,width=28,wrap='word',font=('Segoe UI',11),padx=8,pady=4,undo=True)
+        self.question.insert("1.0",QUESTIONS["grana"])
         self.question.pack(side='left',fill='x',expand=True)
-        for label,cmd in [('Aggiorna da PI',lambda:self.rec.read(True)),('Analizza',self.analyze),('Rivedi invio a Codex',self.review),('Annulla',self.stop)]:
-            ttk.Button(bar,text=label,command=cmd,style='Go.TButton' if label=='Analizza' else 'TButton').pack(side='left',padx=3)
+        def choose(text):
+            self.question.delete('1.0','end');self.question.insert('1.0',text)
+            self.question.focus_set()
+        examples=ttk.Menubutton(bar,text='Esempi')
+        menu=tk.Menu(examples,tearoff=False);examples.config(menu=menu)
+        for q in QUESTIONS.values():menu.add_command(label=q,command=lambda q=q:choose(q))
+        examples.pack(side='left',padx=3)
+        ttk.Button(bar,text='Nuova domanda',command=lambda:choose('')).pack(side='left')
+        bar=ttk.Frame(root,padding=(6,0,6,6));bar.pack(fill='x')
+        for label,cmd in [('Aggiorna da PI',lambda:self.rec.read(True)),('Analisi locale',self.analyze),('Chiedi a Codex',self.review),('Misure',self.show_measures),('Annulla',self.stop)]:
+            ttk.Button(bar,text=label,command=cmd,style='Go.TButton' if label=='Chiedi a Codex' else 'TButton').pack(side='left',padx=3)
+        ttk.Label(bar,text='Invio solo dopo conferma',foreground='#135f69').pack(side='right',padx=6)
         self.status=tk.StringVar()
         ttk.Label(root,textvariable=self.status,padding=6,foreground='#135f69').pack(side='bottom',fill='x')
         layout=ttk.Panedwindow(root,orient='horizontal');layout.pack(fill='both',expand=True,padx=8)
@@ -89,6 +129,7 @@ class App:
         for title in ['Diagnosi','Origine e STF','Monitor']:
             page=scrolledtext.ScrolledText(self.book,wrap='word',font=('Consolas',10),padx=12,pady=10,width=78,height=26)
             self.book.add(page,text=title);self.pages.append(page)
+        self.pages[0].config(font=('Segoe UI',11),spacing2=3,spacing3=5)
         self.memory=ttk.Frame(self.book,padding=10)
         self.book.add(self.memory,text='Associazioni')
         self.memory_ui()
@@ -97,12 +138,14 @@ class App:
         self.choice.bind('<<ComboboxSelected>>',lambda e:self.draw())
         self.canvas=tk.Canvas(left,width=410,height=320,bg='#0a1321',highlightthickness=0)
         self.canvas.pack(fill='both',expand=True)
-        self.canvas.bind('<Configure>',lambda e:self.draw())
-        self.canvas.bind('<Button-1>',lambda e:self.canvas.scan_mark(e.x,e.y))
-        self.canvas.bind('<B1-Motion>',lambda e:self.canvas.scan_dragto(e.x,e.y,gain=1))
+        self.overlay=Overlay(self)
         self.curve=tk.StringVar()
-        ttk.Label(left,textvariable=self.curve,wraplength=390).pack()
-        grid=ttk.Frame(left,padding=6);grid.pack()
+        ttk.Label(left,textvariable=self.curve,wraplength=390,padding=4).pack()
+        grid=ttk.Frame(left,padding=6)
+        def toggle():
+            if grid.winfo_manager():grid.pack_forget()
+            else:grid.pack()
+        ttk.Button(left,text='Coordinate e dimensioni in pixel',command=toggle).pack(pady=3)
         self.boxes=[]
         for i,k in enumerate(['Conferma zone','X','Y','Larg.','Alt.']): ttk.Label(grid,text=k).grid(row=0,column=i)
         for i,(name,rect) in enumerate(zip(ROLES,defaults(self.a))):
@@ -111,6 +154,7 @@ class App:
             for j,value in enumerate(rect):
                 e=ttk.Entry(grid,width=7);e.insert(0,value);e.grid(row=i+1,column=j+1,padx=2,pady=2);row.append(e)
             self.boxes.append(row)
+        ttk.Button(grid,text='Applica coordinate',command=self.analyze).grid(row=5,column=0,columnspan=5)
         self.rec=SessionPanel(self,load)
         self.header()
         self.log(f"PJSR getSamples · {m['captureMs']} ms · revisione {m['revision']} · {m['channels']} canali · OK")
@@ -119,11 +163,37 @@ class App:
 
     def header(self):
         m=self.m
-        self.root.title('GIGA Advisor 0.2.0  ·  '+m['view']+'  |  NAAMAH Systems')
-        self.title.set(f"  GIGA  /  ADVISOR     •     PI {m['instance']}     {m['view']}    {m['width']} × {m['height']}    {'RGB' if m['channels']==3 else 'Mono'}    {m['bits']} bit    rev. {m['revision']}     {self.ident[-1][:12]}")
-        details={k:v for k,v in m.items() if k not in ('exe','sessionState')}
-        self.write(1,'Linearità incerta. STF di visualizzazione, non prova di stretch applicato.\n'+recipe(m.get('recipe'))+
-                   '\nCronologia PJSR nella scheda Session Recorder. HISTORY contiene solo frammenti FITS.\n'+json.dumps(details,indent=2,ensure_ascii=False)+'\nSHA-256 '+self.ident[-1])
+        self.root.title('GIGA Advisor 0.3.0  ·  '+m['view']+'  |  NAAMAH Systems')
+        self.title.set(f"  GIGA  /  ADVISOR     •     PI {m['instance']}     {m['view']}    {m['width']} × {m['height']}    {'RGB' if m['channels']==3 else 'Mono'}    {m['bits']} bit    rev. {m['revision']} ")
+        mask=m.get('mask')
+        mask_text=(f"{mask[0]} · {'attiva' if mask[1] else 'disattivata'}"+(' · invertita' if mask[2] else '')) if mask else 'nessuna'
+        stf=m.get('stfEnabled')
+        display='attiva' if stf is True else 'disattivata' if stf is False else 'stato non disponibile'
+        self.write(1,f"Vista    {m['view']}    ·    {m['width']} × {m['height']} px\n"
+                   f"Origine della selezione    X {m.get('x',0)}   Y {m.get('y',0)}\nMaschera    {mask_text}\n\n"
+                   f"STF    {display}\nLa Screen Transfer Function cambia il modo in cui PixInsight mostra l’immagine. I pixel misurati restano gli stessi. La linearità dei dati è incerta.\n\n"
+                   "Anteprima di Advisor\nLe quattro zone condividono la stessa curva di visualizzazione. Può apparire diversa da quella di PixInsight.\n\n"
+                   "Combinazione dei canali\n"+recipe(m.get('recipe'))+
+                   '\n\nStrumenti rilevati\n'+', '.join(k for k,v in m['tools'].items() if v))
+        self.technical=ttk.Button(self.pages[1],text='Dati tecnici',command=self.show_technical)
+        self.pages[1].config(state='normal')
+        self.pages[1].insert('end','\n\n')
+        self.pages[1].window_create('end',window=self.technical)
+        self.pages[1].config(state='disabled')
+
+    def detail(self,title,text):
+        dlg=tk.Toplevel(self.root);dlg.title(title)
+        t=scrolledtext.ScrolledText(dlg,width=93,height=31,wrap='word',font=('Consolas',10),padx=14,pady=12)
+        t.pack(fill='both',expand=True);t.insert('end',text);t.config(state='disabled')
+        ttk.Button(dlg,text='Chiudi',command=dlg.destroy).pack(pady=5)
+
+    def show_measures(self):
+        if not self.report:return self.status.set('Completa prima l’analisi locale.')
+        self.detail('Misure · '+self.m['view']+' · rev. '+str(self.m['revision']),measurements(self.report))
+
+    def show_technical(self):
+        details={k:v for k,v in self.m.items() if k not in ('exe','sessionState')}
+        self.detail('Dati tecnici locali',json.dumps(details,indent=2,ensure_ascii=False)+'\nSHA-256 '+self.ident[-1])
 
     def reload(self,data):
         old=self.a.shape
@@ -171,19 +241,15 @@ class App:
         self.status.set(s);self.write(2,time.strftime('%H:%M:%S')+'  '+s+'\n\n',True)
 
     def draw(self):
-        if not self.report:return
-        i=self.choice.current()
-        im=self.pics[i].copy()
-        c=self.canvas
-        w,h=c.winfo_width(),c.winfo_height()
-        if not i: im.thumbnail((max(1,w),max(1,h)))
-        self.photo=ImageTk.PhotoImage(im)
-        c.delete('all');c.config(scrollregion=(0,0,max(w,im.width),max(h,im.height)))
-        c.xview_moveto(0);c.yview_moveto(0)
-        c.create_image(max(w,im.width)//2,max(h,im.height)//2,image=self.photo)
+        self.overlay.draw()
+        self.curve.set('Trascina un riquadro o il nome per spostarlo. Trascina l’angolo in basso a destra per ridimensionarlo.' if not self.choice.current() else 'Ritaglio 1:1 · trascina per esplorare. Torna a Campo per spostare i riquadri.')
+
+    def set_box(self,i,rect):
+        for e,v in zip(self.boxes[i],rect):
+            e.delete(0,'end');e.insert(0,v)
 
     def inputs(self):
-        return topic(self.question.get()),[[int(e.get()) for e in row] for row in self.boxes]
+        return topic(self.question.get('1.0','end-1c')),[[int(e.get()) for e in row] for row in self.boxes]
 
     def analyze(self):
         if self.busy or self.rec.waiting:return
@@ -237,29 +303,27 @@ class App:
             return self.log(done+msg+' · token non disponibili')
         if self.label=='Locale':
             self.report,(self.pics,curve)=value
-            self.curve.set(curve)
             self.draw()
             self.write(0,summary(self.m,self.report,self.key))
             self.log(done+'OK · MAD 1 px e 16 px · verifica grana e segnale · token 0')
         else:
             answer,usage=value
-            if (self.report['regioni']['Fondo']['insufficiente'] or not self.m['tools']['Convolution']
-                    or any(s['id'] in NOISE|{'Convolution'} for s in active(target(self.rec.snapshot)))):
-                answer['azione']='verifica regioni'
-            self.write(0,'\n\nCodex · '+ ' · '.join(k+' '+answer[k] for k in ('ipotesi','fiducia','azione','priorita')),True)
+            self.write(0,'Codex · '+self.sent_question+'\n\n'+answer['risposta']+'\n\n'+
+                       '\n\n'.join(title+'\n'+answer[key] for key,title in
+                                   [('evidenza','Cosa emerge dai dati'),('limiti','Limiti e rischi'),('verifica','Come verificare')]))
             self.book.select(0)
             self.log(done+'OK · '+str(usage)+' · stima API e addebito non disponibili')
 
     def review(self):
-        if self.busy or self.rec.waiting or not self.report:return self.status.set('Completa prima l’analisi locale.')
+        if self.busy or self.rec.waiting or not self.report:return self.status.set('Attendi il completamento delle misure locali.')
         if self.rec.unavailable or target(self.rec.live)!=target(self.rec.snapshot):return self.log('Aggiorna da PI prima di inviare.')
         try:
-            if self.inputs()!=(self.key,self.rects):return self.log('Ripeti Analizza dopo le modifiche.')
-        except ValueError:return self.log('Verifica domanda e regioni.')
-        body=payload(self.m,self.report,self.key)
+            if self.inputs()[1]!=self.rects:return self.log('Applica le nuove coordinate prima di inviare.')
+            body=payload(self.m,self.report,self.question.get('1.0','end-1c'))
+        except ValueError as ex:return messagebox.showwarning('Controlla la domanda',str(ex))
         dlg=tk.Toplevel(self.root);dlg.title('Consenso per una chiamata Codex · ChatGPT')
         dlg.transient(self.root);dlg.grab_set()
-        ttk.Label(dlg,text='Domanda, misure e cronologia filtrata qui sotto. Nessun FITS o nome vista. Consuma quota ChatGPT.').pack(pady=8)
+        ttk.Label(dlg,text='Controlla la tua domanda, le misure e la cronologia filtrata. Rimuovi dati privati. Usa quota ChatGPT.').pack(pady=8)
         t=scrolledtext.ScrolledText(dlg,height=23,width=86);t.pack(fill='both',expand=True)
         t.insert('end',json.dumps(body,ensure_ascii=False,indent=2));t.configure(state='disabled')
         attach=tk.BooleanVar()
@@ -268,8 +332,10 @@ class App:
             if self.rec.unavailable or self.rec.waiting or target(self.rec.live)!=target(self.rec.snapshot):
                 dlg.destroy()
                 return self.log('Verifica la lettura del Recorder e aggiorna prima di inviare.')
+            self.sent_question=body['domanda']
             pics=self.pics if attach.get() else []
             dlg.destroy()
+            self.key=topic(self.sent_question)
             self.start('Codex',lambda:ask(body,pics,self.cancel))
         ttk.Button(dlg,text='Invia una volta',command=send).pack(side='left')
         ttk.Button(dlg,text='Annulla',command=dlg.destroy).pack(side='right')

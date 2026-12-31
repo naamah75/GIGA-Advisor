@@ -6,9 +6,9 @@ import zipfile
 root=Path(__file__).resolve().parent
 out=root/'updates'
 out.mkdir(exist_ok=True)
-version='0.2.0'
+version='0.3.0'
 files=['GIGAAdvisor.js','Advisor.svg','advisor.py','metrics.py','provider.py','compare.py',
-       'Session.jsh','RecorderRead.js','recorder.py','session_ui.py',
+       'Session.jsh','RecorderRead.js','recorder.py','session_ui.py','regions.py',
        'test_advisor.py','requirements.txt','setup.ps1','README.md']
 package=out/f'GIGAAdvisor-{version}.zip'
 with zipfile.ZipFile(package,'w') as archive:
@@ -24,7 +24,7 @@ digest=hashlib.sha1(package.read_bytes()).hexdigest()
   <platform os="windows" arch="x64" version="1.9.6:1.9.6">
     <package fileName="{package.name}" sha1="{digest}" type="script" releaseDate="20261231">
       <title>GIGA Advisor {version}</title>
-      <description>Session Recorder. View processing history, track undo and redo, refresh measurements and get context-aware advice. Unsigned read-only preview. Requires Python 3.14 x64 with Tk. Existing 0.1.0 runtime supported.</description>
+      <description>Drag and resize labeled regions, inspect metrics on demand and ask Codex your own question after review. Unsigned read-only preview. Requires Python 3.14 x64 with Tk. Existing 0.1.0 runtime supported.</description>
     </package>
   </platform>
 </xri>

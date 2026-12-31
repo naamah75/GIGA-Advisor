@@ -1,10 +1,16 @@
 # GIGA Advisor | NAAMAH Systems
 
-Consulenza in italiano su una vista PixInsight per Windows. La versione **0.2.0** introduce Session Recorder ed è un'anteprima senza firma CPD. Legge i campioni e i processi applicati senza modificare la vista. Non richiede GIGA, Node o un servizio online per la diagnosi locale.
+Consulenza in italiano su una vista PixInsight per Windows. La versione **0.3.0** introduce i riquadri trascinabili e le domande libere ed è un'anteprima senza firma CPD. Legge i campioni e i processi applicati senza modificare la vista. Non richiede GIGA, Node o un servizio online per la diagnosi locale.
 
-## Aggiornamento dalla 0.1.0
+## Aggiornamento dalla 0.1.0 o 0.2.0
 
-Se hai già registrato il repository, usa **Resources → Updates → Check for Updates** con una sola istanza aperta. Seleziona GIGA Advisor 0.2.0 e segui le indicazioni di PixInsight per riavviare. Riutilizza l'ambiente Python della 0.1.0. Chiudi le vecchie finestre Advisor e riapri lo script dopo l'aggiornamento.
+Se hai già registrato il repository, usa **Resources → Updates → Check for Updates** con una sola istanza aperta. Seleziona GIGA Advisor 0.3.0 e segui le indicazioni di PixInsight per riavviare. Riutilizza l'ambiente Python esistente. Chiudi le vecchie finestre Advisor e riapri lo script dopo l'aggiornamento.
+
+## Come usare la 0.3.0
+
+- In **Campo** trascina Fondo, Debole, Bordo e Nucleo per il nome o per il riquadro. Usa l’angolo inferiore destro per ridimensionare oppure Esc per annullare il trascinamento. Al rilascio l’analisi si aggiorna. Le coordinate numeriche restano disponibili a richiesta.
+- **Analisi locale** interpreta cinque temi tramite parole chiave e funziona anche offline. Per una domanda personalizzata premi **Nuova domanda**, scrivi liberamente e scegli **Chiedi a Codex**. Controlla il testo esatto, le misure e la cronologia filtrata. Solo **Invia una volta** avvia la richiesta. Gli esempi sono facoltativi.
+- **Misure** apre la tabella e una legenda. **Origine e STF** riassume vista, maschera e visualizzazione. **Dati tecnici** mostra le proprietà complete disponibili. Nella scheda Session Recorder seleziona **Mostra parametri ed espressioni** per espandere i dettagli.
 
 ## Session Recorder
 
@@ -37,9 +43,9 @@ python -m pip --python $python install --only-binary=:all: -r requirements.txt
 
 ## Leggere il risultato
 
-Seleziona vista e preview oppure campo intero. **Fissa** ricorda la selezione nell'istanza. **Analizza** apre una finestra Windows indipendente. Puoi proseguire in PI. **Aggiorna da PI** confronta i dati con l'ultima lettura. **Analizza** nella finestra ricalcola l'istantanea e richiede nuovi dati se il Recorder ha rilevato una variazione della cronologia.
+Seleziona vista e preview oppure campo intero. **Fissa** ricorda la selezione nell'istanza. **Analizza** apre una finestra Windows indipendente. Puoi proseguire in PI. **Aggiorna da PI** confronta i dati con l'ultima lettura. **Analisi locale** nella finestra ricalcola l'istantanea e richiede nuovi dati se il Recorder ha rilevato una variazione della cronologia.
 
-La domanda predefinita riguarda grana e colore. Il testo viene ricondotto a uno dei cinque temi proposti. Non è una chat generica. Verifica le quattro zone iniziali, stimate da luminosità e posizione. Specifica X, Y, larghezza e altezza in pixel dall'angolo superiore sinistro della selezione. Per una preview somma gli offset x,y in **Origine e STF** per ottenere le coordinate nel campo. Ricalcola dopo ogni modifica. Il selettore mostra campo e ritagli 1:1 trascinabili, tutti con la stessa curva radice quadrata collegata sui percentili 0,2 e 99,9. Il campo è ridotto ulteriormente per adattarsi al pannello.
+Verifica le quattro zone iniziali, stimate da luminosità e posizione. Le coordinate partono dall’angolo superiore sinistro della selezione. Per una preview somma gli offset x,y in **Origine e STF** per ottenere le coordinate nel campo. Ricalcola dopo ogni modifica. Il selettore mostra campo e ritagli 1:1 trascinabili, tutti con la stessa curva radice quadrata collegata sui percentili 0,2 e 99,9. Il campo è ridotto ulteriormente per adattarsi al pannello.
 
 - Fine = 255 × 1,4826 × MAD delle differenze orizzontali adiacenti / √2. Il valore è un indice, soprattutto con campioni correlati.
 - Scala 16 = 255 × 1,4826 × MAD delle medie di blocchi completi 16 × 16 con almeno metà dei pixel validi. Può includere gradienti ed emissione. Contrasto = P90 meno P10.
@@ -50,11 +56,14 @@ La domanda predefinita riguarda grana e colore. Il testo viene ricondotto a uno 
 
 Lo script trasferisce localmente campioni Float64 (8 byte per pixel per canale) e contesto in `%LOCALAPPDATA%\GIGA-Advisor\istanza-pid\timestamp`. Python li elimina dopo la lettura. In caso di interruzione controlla i residui in questa cartella. Restano pin, identificativo, revisione e impronta SHA-256 dei campioni nominali. La memoria facoltativa conserva solo note per nome di progetto, in chiaro. **Cancella** rimuove le note per quel nome. Nessun watcher in PI.
 
-Codex CLI è facoltativo. **Rivedi invio a Codex** mostra misure, domanda normalizzata e una sintesi ordinata dei passaggi attivi. Solo processi riconosciuti, presenza della maschera e una selezione di valori numerici e booleani. I processi sconosciuti compaiono come «altro». Le cinque immagini PNG sono facoltative e disattivate inizialmente. Esamina anche il contenuto visivo. Nessun nome vista, espressione, percorso, nota, ricetta, header o FITS viene aggiunto al messaggio. Ogni invio richiede conferma e usa la quota del login ChatGPT locale. La CLI lavora in cartella temporanea, effimera, in sola lettura, con shell, plugin, app, ricerca e subagenti disabilitati. Solo classificazioni da un elenco chiuso superano la validazione. Non viene eseguito codice generato. Il monitor distingue token nulli e zero. Nessuna conversione della quota in denaro.
+Codex CLI è facoltativo. **Rivedi invio a Codex** mostra misure, domanda libera (fino a 3000 caratteri) e una sintesi ordinata dei passaggi attivi. Solo processi riconosciuti, presenza della maschera e una selezione di valori numerici e booleani. I processi sconosciuti compaiono come «altro». Le cinque immagini PNG sono facoltative e disattivate inizialmente. Esamina anche il contenuto visivo. Advisor non allega automaticamente nomi di viste, espressioni, percorsi, note, ricette, header o FITS. La domanda viene inviata così come scritta. Alcuni percorsi, URL e credenziali sono bloccati, ma verifica sempre il testo prima di confermare. Ogni invio richiede conferma e usa la quota del login ChatGPT locale. La CLI lavora in cartella temporanea, effimera, in sola lettura, con shell, plugin, app, ricerca e subagenti disabilitati. La risposta testuale è validata in quattro campi (risposta, evidenza, limiti e verifica). Non viene eseguito codice generato. Il monitor distingue token nulli e zero. Nessuna conversione della quota in denaro.
 
 **Annulla** ferma la richiesta o scarta il calcolo locale al controllo successivo. Acquisizione limitata a 60 s, operazioni esterne a 120 s con controlli cooperativi. Il processo locale può terminare la funzione numerica in corso. Ripeti Analizza se necessario. Annullare non ritira dati già trasmessi.
 
 ## Architettura e prove
+
+- `regions.py` gestisce le etichette e la conversione tra coordinate del mouse e pixel della vista. Le etichette sono disegnate solo nella finestra, non vengono aggiunte ai campioni o alle immagini condivise.
+- Collaudo 0.3.0 su dati sintetici con Tk, trascinamento e ridimensionamento, anteprima di invio e risposta Codex simulata. Nessuna chiamata a pagamento nei test.
 
 - `Session.jsh` estrae cronologia e campioni. `RecorderRead.js` risponde alle richieste puntuali via `--execute` di PI. `recorder.py` verifica il processo, slot, UUID e identificativo richiesta e gestisce i confronti. `session_ui.py` gestisce interfaccia e archivio. Scadenza di 20 s per la storia e 65 s per la lettura completa.
 - Prova in PI su viste sintetiche RGB e mono, con PixelMath, Convolution, Undo, Redo, sostituzione del secondo processo con HistogramTransformation mascherata, rinomina e cambio vista. Verificati anche la lettura periodica e l'archivio. I casi NoiseXTerminator in diagnosi sono simulati. Nessun trattamento su dati privati per il collaudo della 0.2.0.

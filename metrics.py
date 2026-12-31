@@ -2,7 +2,7 @@ import json, hashlib, math
 
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageFilter
 
 ROLES=['Fondo','Debole','Bordo','Nucleo']
 def identity(m, data):
@@ -43,7 +43,7 @@ def fine(x,mask=None):
 
 def defaults(data):
     h,w,_=data.shape
-    n=min(256,w,h)
+    n=min(256,w,h,max(2,min(w,h)//3))
 
     cells=[]
     for y in np.linspace(0,h-n,6,dtype=int):
@@ -101,13 +101,7 @@ def render(data,rects):
     h,w,_=data.shape
     stride=max(1,math.ceil(max(w,h)/1100))
     field=frame(data[::stride,::stride])
-    draw=ImageDraw.Draw(field)
-    crops=[]
-    for i,r in enumerate(rects):
-        x,y,a,b=r
-        draw.rectangle((x/stride,y/stride,(x+a-1)/stride,(y+b-1)/stride),outline='#5ef5db',width=2)
-        draw.text((x/stride+3,y/stride+2),str(i+1),fill='white',stroke_width=1,stroke_fill='black')
-        crops.append(frame(data[validate(r,w,h)]))
+    crops=[frame(data[validate(r,w,h)]) for r in rects]
     return [field]+crops,f'√ lineare normalizzata [{lo:.6g}, {hi:.6g}], RGB collegati · campo 1:{stride}, ritagli 1:1'
 
 def diagnose(result,tools):

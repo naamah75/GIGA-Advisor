@@ -41,44 +41,26 @@ def safe_history(state):
     return {'attivi':steps,'parziale':bool(row.get('incomplete') or any(s.get('partial') for s in active(row)))}
 
 def advice(state):
+    """Report consequences of active steps, leaving the full audit in the recorder."""
     row=target(state)
-    steps=active(row)
-    ids=[s['id'] for s in steps]
+    ids=[s['id'] for s in active(row)]
     out=[]
-    if not ids:
-        out.append('Nessun processo attivo leggibile. Una copia può aver perso i passaggi precedenti.')
-    else:
-        out.append(f"{len(ids)} passaggi attivi · ultimo {ids[-1]}.")
-    if row.get('preview'):out.append('Preview. Non attribuisco i passaggi della vista madre alla preview.')
-    if row.get('incomplete') or '?' in ids:out.append('Cronologia incompleta. Controlla History Explorer.')
+    if row.get('incomplete') or '?' in ids:
+        out.append('Cronologia incompleta. Verifica gli interventi precedenti in History Explorer.')
     noise=[i for i,k in enumerate(ids) if k in NOISE]
     if noise:
-        i=noise[-1]
-        params=', '.join(f'{k}={v}' for k,v in steps[i]['params'].items() if k in PARAMS)
-        out.append(f"#{i+1} {ids[i]} {params}. Verifica la riduzione già tentata prima di ripeterla. "
-                   "Controlla la maschera e il dettaglio debole a 1:1.")
-        later=[k for k in ids[i+1:] if k in STRETCH|{'PixelMath','LocalHistogramEqualization'}]
-        if later:out.append('Dopo quel passaggio trovi '+', '.join(later)+'. Potrebbero aver accentuato la grana. Confronta il fondo prima e dopo su una copia.')
-    if 'Convolution' in ids:
-        step=steps[len(ids)-1-ids[::-1].index('Convolution')]
-        sigma=step['params'].get('sigma') if step['params'].get('mode')=='Convolution.Parametric' else None
-        out.append('Convolution già presente'+(f' (sigma {sigma} px)' if sigma is not None else '')+'. Prima di filtrare ancora, controlla il contrasto nei filamenti.')
-    if any(k in STRETCH for k in ids):
-        out.append('Sono presenti trasformazioni tonali. Controlla le alte luci e confronta con STF identica. La linearità resta incerta.')
-    if 'HistogramTransformation' in ids:
-        table=steps[len(ids)-1-ids[::-1].index('HistogramTransformation')]['params'].get('H',[])
-        for channel,values in zip(('R','G','B','RGB/K','Alfa'),table):
-            if len(values)==5 and values!=[0,.5,1,0,1]:
-                out.append(f'Ultimo istogramma {channel} · ombre {values[0]}, mezzitoni {values[1]}, luci {values[2]}. Verifica il clipping.')
-    if 'ScreenTransferFunction' in ids:
-        out.append('STF riguarda il display, non dimostra uno stretch applicato.')
-    if 'PixelMath' in ids:
-        out.append('Verifica in Session Recorder le espressioni PixelMath, i pesi dei canali e la riscalatura.')
-    if any(k in ids for k in ('StarXTerminator','StarNet2')):
-        out.append('Separazione stelle in cronologia. Verifica gli aloni prima e dopo la ricombinazione.')
-    if 'BlurXTerminator' in ids or 'Deconvolution' in ids:
+        if any(k in STRETCH|{'PixelMath','LocalHistogramEqualization'} for k in ids[noise[-1]+1:]):
+            out.append('Le regolazioni successive alla riduzione del rumore possono aver accentuato la grana. Confronta il fondo prima e dopo quelle regolazioni, con la stessa STF.')
+        else:
+            out.append('Prima di ripetere la riduzione del rumore, verifica a 1:1 che la maschera abbia protetto i filamenti deboli.')
+    elif 'Convolution' in ids:
+        out.append('Prima di filtrare ancora, controlla il contrasto nei filamenti.')
+    elif any(k in STRETCH for k in ids):
+        out.append('Confronta le alte luci prima e dopo le regolazioni tonali, con la stessa STF.')
+    elif any(k in ids for k in ('StarXTerminator','StarNet2')):
+        out.append('Controlla gli aloni prima e dopo la ricombinazione delle stelle.')
+    elif any(k in ids for k in ('BlurXTerminator','Deconvolution')):
         out.append('Prima di aumentare la nitidezza controlla i bordi stellari e gli anelli scuri.')
-    if len(row['steps'])>row['index']:out.append(f"{len(row['steps'])-row['index']} passaggi annullati esclusi.")
     return '\n'.join(out)
 
 def changes(old,new):
@@ -103,7 +85,7 @@ def changes(old,new):
     for uid in a.keys()-b.keys():lines.append(a[uid]['name']+' · non più visibile')
     return lines
 
-def describe(state):
+def describe(state,details=True):
     local=datetime.fromtimestamp(state['when']/1000).isoformat(timespec='seconds')
     lines=['Lettura locale '+local+' · tempi dei processi in UTC']
     names={r['name'] for r in state['rows']}
@@ -116,6 +98,7 @@ def describe(state):
             status='annullato' if n>row['index'] else 'disabilitato' if s.get('enabled') is False else 'attivo'
             lines.append(f"\n{n:03}  {s['id']}  ·  {status}   {s.get('time','')}  {s.get('duration','')}")
             if s.get('mask'):lines.append('Maschera '+s['mask']+(' invertita' if s.get('inverted') else ''))
+            if not details:continue
             if s['id']=='PixelMath':
                 expr=' '.join(str(v) for k,v in s['params'].items() if k.startswith('expression'))
                 refs=set(re.findall(r'\b[A-Za-z_]\w*\b',expr)) & names
