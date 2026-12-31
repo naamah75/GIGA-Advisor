@@ -69,9 +69,77 @@ class AdvisorTests(unittest.TestCase):
     def test_large_scale(self):
         self.a+=np.arange(128)[None,:,None]*.0003
         self.assertGreater(measure(self.a,self.r)['regioni']['Debole']['G']['scala16'],1)
+    def test_smooth_gradient(self):
+        x=np.linspace(.1,.6,128)
+        self.a[:]=np.sqrt(x[None,:,None])
+        report=measure(self.a,self.r)
+        self.assertNotIn('Prova manuale',diagnose(report,self.m['tools']))
     def test_readonly(self):
         before=self.a.copy()
         r=defaults(self.a)
         render(self.a,r)
         measure(self.a,r)
         self.assertTrue(np.array_equal(before,self.a))
+
+class RecorderTests(unittest.TestCase):
+    def setUp(self):
+        self.steps=[
+            dict(id='NoiseXTerminator',params={'denoise':.9},enabled=True,mask='private'),
+            dict(id='HistogramTransformation',params={'H':[[0,.5,1,0,1]]*3+[[0,.32,1,0,1]]},enabled=True),
+            dict(id='PixelMath',params={'expression':'private_mix*2.50','rescale':False},enabled=True)]
+        self.row=dict(name='private',uid='uid1',index=3,steps=self.steps,mask=None)
+        self.state=dict(target='uid1',rows=[self.row],when=1234)
+    def test_context(self):
+        from recorder import advice
+        text=advice(self.state)
+        self.assertIn('denoise=0.9',text)
+        self.assertIn('mezzitoni 0.32',text)
+        self.assertIn('Dopo quel passaggio',text)
+    def test_undo_redo(self):
+        from recorder import changes,advice
+        undone=dict(self.state,rows=[dict(self.row,index=1)])
+        self.assertIn('Undo',changes(self.state,undone)[0])
+        self.assertIn('Redo',changes(undone,self.state)[0])
+        self.assertNotIn('PixelMath',advice(undone))
+        self.assertNotIn('mezzitoni',advice(undone))
+    def test_branch_same_index(self):
+        from recorder import changes
+        branch=dict(self.state,rows=[dict(self.row,steps=self.steps[:2]+[dict(id='Convolution',params={})])])
+        self.assertIn('ramo',changes(self.state,branch)[0])
+    def test_rename_and_replacement(self):
+        from recorder import changes
+        renamed=dict(self.state,rows=[dict(self.row,name='after')])
+        self.assertIn('after',changes(self.state,renamed)[0])
+        new=dict(self.state,rows=[dict(self.row,uid='uid2')],target='uid2')
+        self.assertEqual(len(changes(self.state,new)),2)
+    def test_disabled(self):
+        from recorder import safe_history,advice
+        self.steps[0]['enabled']=False
+        self.assertNotIn('NoiseXTerminator',advice(self.state))
+        self.assertEqual(len(safe_history(self.state)['attivi']),2)
+    def test_history_privacy(self):
+        from recorder import safe_history
+        self.steps.append(dict(id='private_plugin',params={'password':123,'sigma':'private'}))
+        self.row['index']=4
+        public=json.dumps(safe_history(self.state))
+        for key in ('private','uid1','password','expression','sigma'):
+            self.assertNotIn(key,public)
+        self.assertIn('0.9',public)
+        self.assertIn('false',public)
+    def test_view_scope(self):
+        from recorder import advice,describe
+        self.state['rows'].append(dict(self.row,uid='uid2',name='other',index=0,steps=[]))
+        self.state['target']='uid2'
+        self.assertNotIn('NoiseXTerminator',advice(self.state))
+        self.assertIn('NoiseXTerminator',describe(self.state))
+    def test_no_history(self):
+        from recorder import advice
+        self.row.update(index=0,steps=[],incomplete=True)
+        self.assertIn('incompleta',advice(self.state))
+    def test_summary_skips_repeated_smoothing(self):
+        from advisor import summary
+        a=np.random.default_rng(42).normal(.2,.004,(128,128,3))
+        r=measure(a,[[0,0,128,128]]*4)
+        text=summary({'sessionState':self.state,'tools':{'Convolution':True}},r,'grana')
+        self.assertNotIn('Prova manuale',text)
+        self.assertIn('NoiseXTerminator',text)

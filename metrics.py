@@ -119,6 +119,10 @@ def diagnose(result,tools):
     f=bg[c]['fine']
     if f<1e-6: return 'Grana orizzontale non rilevata. Nessun filtro consigliato. Verifica a 1:1 una seconda zona e possibili bande verticali.'
     coarse=bg[c]['scala16']
+    if coarse>4*f:
+        return (f'In {c} le variazioni a 16 px superano di oltre quattro volte la grana fine. '
+                'Possibile gradiente o emissione diffusa. Fiducia bassa nella stima del rumore. '
+                'Prima di filtrare, confronta due fondi più uniformi con la stessa STF.')
     dominant=len(channels)>1 and f>1.3*np.median([bg[k]['fine'] for k in channels])
     why=(f'{c} prevale. Un guadagno del canale potrebbe amplificare la grana.' if dominant else 'Grana rilevabile, senza chiara prevalenza di un canale.')
     why+=(' Variazioni a 16 px importanti. Possibile segnale diffuso o gradiente. Rivedi il fondo.' if coarse>f*.35 else ' Le medie a 16 px variano meno della grana fine.')

@@ -5,6 +5,8 @@ from tkinter import ttk, messagebox, scrolledtext
 from metrics import np, ROLES, measure, render, defaults, identity, recipe, diagnose
 from PIL import ImageTk
 from provider import QUESTIONS, topic, payload, ask, expired
+from recorder import advice, target, active, NOISE
+from session_ui import SessionPanel
 
 def load(job):
     if (job.resolve().parent.parent != (Path.home()/'AppData/Local/GIGA-Advisor').resolve()
@@ -36,7 +38,11 @@ def summary(m,r,key):
            'stretch':'STF agisce sul display. Non dedurre lo stretch dei pixel dalla sola STF. Controlla History Explorer.',
            'colore':'Confronta le mediane R/G/B delle stesse zone prima e dopo. Su mono il colore non è misurabile.',
            'strutture':'Confronta P90−10 in Debole e Fondo. Un eccesso può indicare emissione. Controlla la continuità a 1:1.'}
-    return QUESTIONS[key]+'\n\n'+extra[key]+'\n'+diagnose(r,m['tools'])+'\n\n'+'\n'.join(lines)+'\n\nFine e 16 px in livelli ×255. Mediana e contrasto in unità campione.\nOrigine locale in alto a sinistra. Maschera stelle + segnale esteso solo nel fondo. Saturi esclusi ovunque.'
+    prior=any(s['id'] in NOISE|{'Convolution'} for s in active(target(m['sessionState'])))
+    measured=diagnose(r,m['tools'])
+    if prior and '\nProva manuale' in measured:
+        measured=measured.split('\nProva manuale')[0]+'\nPrima di un altro filtro confronta la versione precedente in History Explorer su copia. Controlla contrasto, colore e struttura debole a 1:1.'
+    return QUESTIONS[key]+'\n\n'+advice(m['sessionState'])+'\n'+extra[key]+'\n'+measured+'\n\n'+'\n'.join(lines)+'\n\nFine e 16 px in livelli ×255. Mediana e contrasto in unità campione.\nOrigine locale in alto a sinistra. Maschera stelle + segnale esteso solo nel fondo. Saturi esclusi ovunque.'
 
 class App:
     def __init__(self,root,job):
@@ -64,15 +70,15 @@ class App:
         style.configure('TButton',padding=(10,6))
         style.configure('Go.TButton',background='#135f69',foreground='white')
         style.map('Go.TButton',background=[('active','#207986')])
-        title=f"  GIGA  /  ADVISOR     •     PI {m['instance']}     {m['view']}    {m['width']} × {m['height']}    {'RGB' if m['channels']==3 else 'Mono'}    {m['bits']} bit    rev. {m['revision']}     {self.ident[-1][:12]}"
-        tk.Label(root,text=title,bg='#10203a',fg='#85f0df',font=('Segoe UI',13,'bold'),anchor='w',pady=12).pack(fill='x')
-        self.notice=tk.StringVar(value=('Vista o dati cambiati rispetto alla lettura precedente. ' if prev and prev!=self.ident else '')+'Istantanea in sola lettura. Riapri lo script in PI per aggiornare.')
+        self.title=tk.StringVar()
+        tk.Label(root,textvariable=self.title,bg='#10203a',fg='#85f0df',font=('Segoe UI',13,'bold'),anchor='w',pady=12).pack(fill='x')
+        self.notice=tk.StringVar(value=('Vista o dati cambiati rispetto alla lettura precedente. ' if prev and prev!=self.ident else '')+'Sola lettura. Aggiorna da PI rilegge pixel e cronologia della vista fissata.')
         ttk.Label(root,textvariable=self.notice,foreground='#98451d',padding=5).pack(fill='x')
         bar=ttk.Frame(root,padding=6);bar.pack(fill='x')
         self.question=ttk.Combobox(bar,values=list(QUESTIONS.values()))
         self.question.current(0)
         self.question.pack(side='left',fill='x',expand=True)
-        for label,cmd in [('Analizza',self.analyze),('Rivedi invio a Codex',self.review),('Annulla',self.stop)]:
+        for label,cmd in [('Aggiorna da PI',lambda:self.rec.read(True)),('Analizza',self.analyze),('Rivedi invio a Codex',self.review),('Annulla',self.stop)]:
             ttk.Button(bar,text=label,command=cmd,style='Go.TButton' if label=='Analizza' else 'TButton').pack(side='left',padx=3)
         self.status=tk.StringVar()
         ttk.Label(root,textvariable=self.status,padding=6,foreground='#135f69').pack(side='bottom',fill='x')
@@ -105,10 +111,34 @@ class App:
             for j,value in enumerate(rect):
                 e=ttk.Entry(grid,width=7);e.insert(0,value);e.grid(row=i+1,column=j+1,padx=2,pady=2);row.append(e)
             self.boxes.append(row)
-        self.write(1,'Linearità incerta. STF di visualizzazione, non prova di stretch applicato.\n'+recipe(m.get('recipe'))+
-                   '\nCronologia parziale da HISTORY. Controllare PixelMath e reinserimento stelle in History Explorer.\n'+json.dumps(m,indent=2,ensure_ascii=False)+'\nSHA-256 '+self.ident[-1])
+        self.rec=SessionPanel(self,load)
+        self.header()
         self.log(f"PJSR getSamples · {m['captureMs']} ms · revisione {m['revision']} · {m['channels']} canali · OK")
         self.root.after(200,self.poll)
+        self.analyze()
+
+    def header(self):
+        m=self.m
+        self.root.title('GIGA Advisor 0.2.0  ·  '+m['view']+'  |  NAAMAH Systems')
+        self.title.set(f"  GIGA  /  ADVISOR     •     PI {m['instance']}     {m['view']}    {m['width']} × {m['height']}    {'RGB' if m['channels']==3 else 'Mono'}    {m['bits']} bit    rev. {m['revision']}     {self.ident[-1][:12]}")
+        details={k:v for k,v in m.items() if k not in ('exe','sessionState')}
+        self.write(1,'Linearità incerta. STF di visualizzazione, non prova di stretch applicato.\n'+recipe(m.get('recipe'))+
+                   '\nCronologia PJSR nella scheda Session Recorder. HISTORY contiene solo frammenti FITS.\n'+json.dumps(details,indent=2,ensure_ascii=False)+'\nSHA-256 '+self.ident[-1])
+
+    def reload(self,data):
+        old=self.a.shape
+        self.m,self.a,self.ident=data
+        tmp=self.session/('last-'+str(time.time_ns())+'.tmp')
+        tmp.write_text(json.dumps(self.ident))
+        tmp.replace(self.marker)
+        self.report=None
+        self.canvas.delete('all')
+        self.header()
+        self.notice.set('Istantanea aggiornata. Usa Aggiorna da PI per leggere le modifiche successive.')
+        if old!=self.a.shape:
+            for entries,rect in zip(self.boxes,defaults(self.a)):
+                for e,v in zip(entries,rect):
+                    e.delete(0,'end');e.insert(0,v)
         self.analyze()
 
     def memory_ui(self):
@@ -156,7 +186,8 @@ class App:
         return topic(self.question.get()),[[int(e.get()) for e in row] for row in self.boxes]
 
     def analyze(self):
-        if self.busy:return
+        if self.busy or self.rec.waiting:return
+        if self.rec.unavailable or target(self.rec.live)!=target(self.rec.snapshot):return self.rec.read(True)
         try: self.key,self.rects=self.inputs()
         except ValueError as ex:return self.log(str(ex))
         self.report=None
@@ -185,6 +216,7 @@ class App:
 
     def stop(self):
         if self.busy:self.cancel.set()
+        self.rec.stop()
 
     def poll(self):
         self.root.after(250,self.poll)
@@ -211,26 +243,31 @@ class App:
             self.log(done+'OK · MAD 1 px e 16 px · verifica grana e segnale · token 0')
         else:
             answer,usage=value
-            if self.report['regioni']['Fondo']['insufficiente'] or not self.m['tools']['Convolution']:
+            if (self.report['regioni']['Fondo']['insufficiente'] or not self.m['tools']['Convolution']
+                    or any(s['id'] in NOISE|{'Convolution'} for s in active(target(self.rec.snapshot)))):
                 answer['azione']='verifica regioni'
             self.write(0,'\n\nCodex · '+ ' · '.join(k+' '+answer[k] for k in ('ipotesi','fiducia','azione','priorita')),True)
             self.book.select(0)
             self.log(done+'OK · '+str(usage)+' · stima API e addebito non disponibili')
 
     def review(self):
-        if self.busy or not self.report:return self.status.set('Completa prima l’analisi locale.')
+        if self.busy or self.rec.waiting or not self.report:return self.status.set('Completa prima l’analisi locale.')
+        if self.rec.unavailable or target(self.rec.live)!=target(self.rec.snapshot):return self.log('Aggiorna da PI prima di inviare.')
         try:
             if self.inputs()!=(self.key,self.rects):return self.log('Ripeti Analizza dopo le modifiche.')
         except ValueError:return self.log('Verifica domanda e regioni.')
         body=payload(self.m,self.report,self.key)
         dlg=tk.Toplevel(self.root);dlg.title('Consenso per una chiamata Codex · ChatGPT')
         dlg.transient(self.root);dlg.grab_set()
-        ttk.Label(dlg,text='Solo domanda normalizzata e misure sotto indicate. Nessun FITS o metadato. Consuma quota ChatGPT.').pack(pady=8)
+        ttk.Label(dlg,text='Domanda, misure e cronologia filtrata qui sotto. Nessun FITS o nome vista. Consuma quota ChatGPT.').pack(pady=8)
         t=scrolledtext.ScrolledText(dlg,height=23,width=86);t.pack(fill='both',expand=True)
         t.insert('end',json.dumps(body,ensure_ascii=False,indent=2));t.configure(state='disabled')
         attach=tk.BooleanVar()
         ttk.Checkbutton(dlg,text='Includi anche le 5 PNG visibili nel selettore (campo, fondo, debole, bordo, nucleo)',variable=attach).pack()
         def send():
+            if self.rec.unavailable or self.rec.waiting or target(self.rec.live)!=target(self.rec.snapshot):
+                dlg.destroy()
+                return self.log('Verifica la lettura del Recorder e aggiorna prima di inviare.')
             pics=self.pics if attach.get() else []
             dlg.destroy()
             self.start('Codex',lambda:ask(body,pics,self.cancel))
@@ -243,7 +280,7 @@ if __name__=='__main__':
         app=App(root,Path(sys.argv[1]))
         def close():
             app.stop()
-            if app.busy:root.after(300,close)
+            if app.busy or app.rec.waiting:root.after(300,close)
             else:root.destroy()
         root.protocol('WM_DELETE_WINDOW',close)
         root.mainloop()

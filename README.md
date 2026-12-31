@@ -1,6 +1,21 @@
 # GIGA Advisor | NAAMAH Systems
 
-Consulenza in italiano su una vista PixInsight per Windows. La versione 0.1.0 è un'anteprima senza firma CPD. Legge i campioni senza applicare processi. Non richiede GIGA, Node o un servizio online per la diagnosi locale.
+Consulenza in italiano su una vista PixInsight per Windows. La versione **0.2.0** introduce Session Recorder ed è un'anteprima senza firma CPD. Legge i campioni e i processi applicati senza modificare la vista. Non richiede GIGA, Node o un servizio online per la diagnosi locale.
+
+## Aggiornamento dalla 0.1.0
+
+Se hai già registrato il repository, usa **Resources → Updates → Check for Updates** con una sola istanza aperta. Seleziona GIGA Advisor 0.2.0 e segui le indicazioni di PixInsight per riavviare. Riutilizza l'ambiente Python della 0.1.0. Chiudi le vecchie finestre Advisor e riapri lo script dopo l'aggiornamento.
+
+## Session Recorder
+
+1. Apri **Script → NAAMAH Systems → GIGA Advisor** e scegli la vista. **Analizza** legge subito la cronologia già disponibile. Puoi cominciare anche a metà elaborazione.
+2. Nella scheda **Session Recorder**, **Leggi ora** elenca le viste principali aperte nell'istanza. **Registra tutte le viste** ripete questa lettura ogni 10 secondi circa, durante i periodi di inattività di Advisor, per un massimo di quattro ore. **Ferma** o la chiusura della finestra interrompono le richieste. Ogni lettura può lasciare una riga nella console PI. Il timer di Advisor è esterno e non rimane uno script in esecuzione in PixInsight.
+3. La registrazione periodica legge la cronologia senza copiare continuamente i pixel. Se la cronologia della vista fissata cambia, la scheda evidenzia i nuovi passaggi e la diagnosi precedente viene segnalata come storica. **Aggiorna da PI** rilegge pixel e processi e ricalcola la diagnosi. **Analizza vista** sceglie un'altra vista dell'elenco. Controlla sempre le regioni quando cambi soggetto.
+4. Scrivi il nome del progetto e attiva **Salva diario** per conservare le variazioni in un archivio locale. **Archivio** mostra le letture precedenti con data, istanza e revisione. **Elimina** rimuove il diario di quel nome dopo conferma. La memoria delle note in Associazioni rimane indipendente. I diari sono file JSONL in chiaro nella cartella utente di Advisor e possono contenere nomi di viste, maschere ed espressioni PixelMath. Chi ha accesso al PC potrebbe leggerli. Il salvataggio è disattivato inizialmente.
+
+La scheda usa `View.processing`, `historyIndex`, `uniqueId` e il contenitore dei processi di PJSR. Per ogni passaggio mostra, se disponibili, orario UTC, durata, maschera, parametri numerici, espressioni PixelMath, matrici di HistogramTransformation e punti delle curve. Le stringhe del processo vengono lette come dati senza eseguire il sorgente. I dettagli disponibili dipendono dal modulo. Per esempio, un NoiseXTerminator attivo seguito da uno stretch induce Advisor a suggerire un confronto del fondo prima e dopo lo stretch prima di ripetere il filtro.
+
+**Limiti.** Il Recorder vede i passaggi che PixInsight mantiene nella cronologia. Aprire un processo senza applicarlo non genera una voce. Undo e Redo vengono dedotti dalla posizione nella sequenza. Un'operazione annullata e sostituita tra due letture può andare persa. Non sono ricostruibili automaticamente passaggi cancellati, operazioni interne degli script, tutti i parametri proprietari o l'origine di copie prive di cronologia. Una corrispondenza di nome in PixelMath è un indizio. La diagnosi considera solo i passaggi attivi della vista analizzata. Le altre viste, la cronologia della madre di una preview e gli archivi storici rimangono separati. Se la vista viene chiusa o PI non risponde, la registrazione si interrompe. Riapri Advisor dalla nuova vista o riprova dopo la fine del processo in corso.
 
 ## Installazione
 
@@ -22,7 +37,7 @@ python -m pip --python $python install --only-binary=:all: -r requirements.txt
 
 ## Leggere il risultato
 
-Seleziona vista e preview oppure campo intero. **Fissa** ricorda la selezione nell'istanza. **Analizza** apre una finestra Windows indipendente. Puoi proseguire in PI. Rilancia lo script dopo una modifica per aggiornare i dati e confrontare l'impronta con l'ultima lettura. Ogni finestra rappresenta un'istantanea. Il pulsante nella finestra ricalcola solo quella istantanea.
+Seleziona vista e preview oppure campo intero. **Fissa** ricorda la selezione nell'istanza. **Analizza** apre una finestra Windows indipendente. Puoi proseguire in PI. **Aggiorna da PI** confronta i dati con l'ultima lettura. **Analizza** nella finestra ricalcola l'istantanea e richiede nuovi dati se il Recorder ha rilevato una variazione della cronologia.
 
 La domanda predefinita riguarda grana e colore. Il testo viene ricondotto a uno dei cinque temi proposti. Non è una chat generica. Verifica le quattro zone iniziali, stimate da luminosità e posizione. Specifica X, Y, larghezza e altezza in pixel dall'angolo superiore sinistro della selezione. Per una preview somma gli offset x,y in **Origine e STF** per ottenere le coordinate nel campo. Ricalcola dopo ogni modifica. Il selettore mostra campo e ritagli 1:1 trascinabili, tutti con la stessa curva radice quadrata collegata sui percentili 0,2 e 99,9. Il campo è ridotto ulteriormente per adattarsi al pannello.
 
@@ -35,11 +50,14 @@ La domanda predefinita riguarda grana e colore. Il testo viene ricondotto a uno 
 
 Lo script trasferisce localmente campioni Float64 (8 byte per pixel per canale) e contesto in `%LOCALAPPDATA%\GIGA-Advisor\istanza-pid\timestamp`. Python li elimina dopo la lettura. In caso di interruzione controlla i residui in questa cartella. Restano pin, identificativo, revisione e impronta SHA-256 dei campioni nominali. La memoria facoltativa conserva solo note per nome di progetto, in chiaro. **Cancella** rimuove le note per quel nome. Nessun watcher in PI.
 
-Codex CLI è facoltativo. **Rivedi invio a Codex** mostra le misure e la domanda normalizzata. Le cinque immagini PNG sono facoltative e disattivate inizialmente. Esamina anche il contenuto visivo. Nessun nome vista, percorso, nota, ricetta, header o FITS viene aggiunto al messaggio. Ogni invio richiede conferma e usa la quota del login ChatGPT locale. La CLI lavora in cartella temporanea, effimera, in sola lettura, con shell, plugin, app, ricerca e subagenti disabilitati. Solo classificazioni da un elenco chiuso superano la validazione. Non viene eseguito codice generato. Il monitor distingue token nulli e zero. Nessuna conversione della quota in denaro.
+Codex CLI è facoltativo. **Rivedi invio a Codex** mostra misure, domanda normalizzata e una sintesi ordinata dei passaggi attivi. Solo processi riconosciuti, presenza della maschera e una selezione di valori numerici e booleani. I processi sconosciuti compaiono come «altro». Le cinque immagini PNG sono facoltative e disattivate inizialmente. Esamina anche il contenuto visivo. Nessun nome vista, espressione, percorso, nota, ricetta, header o FITS viene aggiunto al messaggio. Ogni invio richiede conferma e usa la quota del login ChatGPT locale. La CLI lavora in cartella temporanea, effimera, in sola lettura, con shell, plugin, app, ricerca e subagenti disabilitati. Solo classificazioni da un elenco chiuso superano la validazione. Non viene eseguito codice generato. Il monitor distingue token nulli e zero. Nessuna conversione della quota in denaro.
 
 **Annulla** ferma la richiesta o scarta il calcolo locale al controllo successivo. Acquisizione limitata a 60 s, operazioni esterne a 120 s con controlli cooperativi. Il processo locale può terminare la funzione numerica in corso. Ripeti Analizza se necessario. Annullare non ritira dati già trasmessi.
 
 ## Architettura e prove
+
+- `Session.jsh` estrae cronologia e campioni. `RecorderRead.js` risponde alle richieste puntuali via `--execute` di PI. `recorder.py` verifica il processo, slot, UUID e identificativo richiesta e gestisce i confronti. `session_ui.py` gestisce interfaccia e archivio. Scadenza di 20 s per la storia e 65 s per la lettura completa.
+- Prova in PI su viste sintetiche RGB e mono, con PixelMath, Convolution, Undo, Redo, sostituzione del secondo processo con HistogramTransformation mascherata, rinomina e cambio vista. Verificati anche la lettura periodica e l'archivio. I casi NoiseXTerminator in diagnosi sono simulati. Nessun trattamento su dati privati per il collaudo della 0.2.0.
 
 - `GIGAAdvisor.js` acquisisce la vista con PJSR V8. `advisor.py` gestisce Tk e il lavoro in background, `metrics.py` le stime e `provider.py` il consenso lato dati e il protocollo CLI.
 - `test_advisor.py` genera fixture in memoria con seme 42. `compare.py` è un controllo offline facoltativo per due copie note, già allineate, RGB Float32 XISF non compresse, senza ricampionamento. Esempio: `& $python compare.py prima.xisf dopo.xisf 100,200 500,400`. Usa riquadri 320 × 320 senza esclusioni. Non determina la registrazione né l'origine delle copie. Nessuna trasformazione sperimentale viene eseguita.

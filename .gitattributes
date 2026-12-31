@@ -1,4 +1,5 @@
 *.js text eol=crlf
+*.jsh text eol=crlf
 *.ps1 text eol=crlf
 *.zip binary
 *.xri text eol=lf
