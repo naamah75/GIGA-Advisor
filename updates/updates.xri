@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xri version="1.0">
+  <platform os="windows" arch="x64" version="1.9.6:1.9.6">
+    <package fileName="GIGAAdvisor-0.1.0.zip" sha1="68d48e15cac182774737a63ad3f7b24c8edcae16" type="script" releaseDate="20261231">
+      <title>GIGA Advisor 0.1.0</title>
+      <description>Unsigned read-only preview. Script &gt; NAAMAH Systems &gt; GIGA Advisor. Requires Python 3.14 x64 with Tk. Run setup.ps1 in src/scripts/GIGAAdvisor once per user.</description>
+    </package>
+  </platform>
+</xri>
